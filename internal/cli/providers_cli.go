@@ -86,6 +86,9 @@ const providerUsage = `usage:
                                           errors=pass sends the agent its errors as the vendor sent them:
                                           asked once, nothing read into them, no other provider tried;
                                           errors=magpie, the default, has magpie handle them
+                                          request-encoding=gzip|zstd compresses outbound POST bodies of at least
+                                          4 KiB with Content-Encoding (retries plain once if refused);
+                                          request-encoding=off, the default, sends them plain
   magpie provider key <id> <key>          change the API key
   magpie provider keys <id> [add [key…|-]]   print every key, one a line, or add keys (as words,
                                           or one a line on stdin), to carry them to another magpie
@@ -1024,6 +1027,9 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 	if p.PassesErrors() {
 		kv("errors", "pass"+muted.Render("  sent to the agent as the vendor sent them, asked once"))
 	}
+	if enc := p.OutboundRequestEncoding(); enc != "" {
+		kv("request-encoding", enc+muted.Render("  outbound POST bodies >= 4 KiB compressed with Content-Encoding: "+enc))
+	}
 	if p.MagpieUserAgent {
 		kv("user-agent", "magpie's"+muted.Render("  not the one the agent gave"))
 	}
@@ -1467,6 +1473,17 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 				return fmt.Errorf("%s isn't a provider with an API key; errors= is for one", p.Name)
 			}
 			p.PassErrors = on
+		case "request-encoding", "encoding":
+			// gzip|zstd: compress outbound POST bodies >= 4 KiB with
+			// Content-Encoding (#7588); off, the default, sends them plain
+			enc, ok := provider.ParseRequestEncoding(v)
+			if !ok {
+				return fmt.Errorf("request-encoding=gzip|zstd|off, not %q", v)
+			}
+			if enc != "" && !p.TakesRequestEncoding() {
+				return fmt.Errorf("%s doesn't take outbound request-encoding=", p.Name)
+			}
+			p.RequestEncoding = enc
 		case "user-agent", "ua":
 			// agent, the default: a request goes with the User-Agent the
 			// agent that sent it gave (#1851); magpie: magpie's own. A

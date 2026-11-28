@@ -421,6 +421,15 @@ type Provider struct {
 	// of a key takes it (TakesPassErrors).
 	PassErrors bool `json:"passErrors,omitempty"`
 
+	// RequestEncoding compresses outbound POST request bodies to this
+	// provider with Content-Encoding ("gzip" or "zstd"; "" off, the default)
+	// when the body is at least 4 KiB and compresses smaller (#7588). Opt-in
+	// for providers or gateways known to decode compressed request bodies
+	// (such as sub2api, Anthropic, or OpenAI Responses). Only a provider of
+	// an API key that is neither a plugin, a Remote magpie, nor SigV4-signed
+	// takes it (TakesRequestEncoding).
+	RequestEncoding string `json:"requestEncoding,omitempty"`
+
 	// Patience is how many seconds more a request to this provider alone,
 	// not through a group, may be kept once it has failed in a way that
 	// passes (overloaded, unavailable, rate limited for a moment) and the

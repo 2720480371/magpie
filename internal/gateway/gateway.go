@@ -7220,10 +7220,16 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	if dict != nil {
 		sent = dsent
 	}
+	var reqEncoded bool
 	if p.Account != nil && p.Account.Agent == "codex" {
 		// a turn goes zstd-compressed, as Codex's own client sends it;
 		// sent plain, ChatGPT answered a 1.1 MB one 503 (ylorn on X)
 		sent = provider.CodexCompressed(req, body)
+	} else if dict == nil {
+		// opt-in per-provider outbound body compression (#7588)
+		if enc := p.OutboundRequestEncoding(); enc != "" {
+			sent, reqEncoded = provider.CompressRequest(req, body, enc)
+		}
 	}
 	// the bytes go on the wire whether the vendor answers or not, counted
 	// for the request's ledger row (#4456)
@@ -7245,6 +7251,13 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	if dict != nil {
 		// a body the other magpie couldn't decode goes again whole
 		res, err = dict.after(req, res, err, again)
+	}
+	if reqEncoded && !p.PassesErrors() && err == nil && res != nil && shouldRetryUncompressed(res) {
+		// the upstream rejected the compressed request body: retry once plain
+		provider.SetBody(req, body)
+		req.Header.Del("Content-Encoding")
+		req.Header.Del("Content-Length")
+		res, err = again(req)
 	}
 	if err == nil && res.StatusCode >= 400 && provider.OpenCodeURL(req.URL.String()) {
 		logOpenCodeRefusal(p, req, res.StatusCode)
